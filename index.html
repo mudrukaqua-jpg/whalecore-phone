@@ -12,23 +12,26 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <style>
   html, body { margin: 0; height: 100%; background: #0b1118; color: #FAF6F0; font-family: Roboto, "Segoe UI", sans-serif; }
-  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
-  #setup { display: none; padding: 28px 20px; max-width: 520px; margin: 0 auto; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; display: none; }
+  #setup, #wait { display: none; padding: 28px 20px; max-width: 520px; margin: 0 auto; }
+  #wait { color: #a9bccb; font-size: 18px; text-align: center; padding-top: 40vh; }
   #setup h1 { font-weight: 400; font-size: 24px; margin: 8px 0 14px; }
   #setup p { color: #a9bccb; font-size: 16px; line-height: 1.45; }
   #setup textarea { width: 100%; box-sizing: border-box; min-height: 110px; font-size: 15px; padding: 10px; border-radius: 10px;
     border: 1px solid #22445f; background: #122638; color: #FAF6F0; }
   #setup button { margin-top: 12px; font-size: 18px; padding: 12px 20px; border: 0; border-radius: 10px; background: #009B9A; color: #fff; }
-  #err { color: #ff8a80; min-height: 22px; margin-top: 8px; }
+  #err { color: #ff8a80; min-height: 22px; margin-top: 8px; font-size: 16px; }
 </style>
 </head>
 <body>
 <!--
-  Обгортка для телефона: показує картку PMS у повний екран без сірої плашки Google.
+  Обгортка для телефона. Картка PMS малюється прямо тут (без вбудовування сторінки Google),
+  тож немає сірої плашки Google і помилки «не вдається відкрити файл» через кілька акаунтів.
   У цьому файлі НЕМАЄ ключа доступу. Посилання з ключем вставляється один раз на телефоні
   і зберігається лише в пам'яті браузера цього телефона (localStorage).
-  Щоб скинути: відкрити сторінку з #reset у кінці адреси.
+  Змінити посилання: кнопка «Змінити посилання» внизу картки або адреса з #reset.
 -->
+<div id="wait">Завантаження…</div>
 <div id="setup">
   <h1>WhaleCore PMS</h1>
   <p>Вставте посилання на картку PMS (з QR-коду на комп'ютері). Його потрібно вставити лише один раз: воно збережеться тільки на цьому телефоні.</p>
@@ -36,22 +39,57 @@
   <div id="err"></div>
   <button onclick="save()">Зберегти й відкрити</button>
 </div>
+<iframe id="card" title="WhaleCore PMS"></iframe>
 <script>
   var KEY = 'whalecore_pms_link';
-  if (location.hash === '#reset') { localStorage.removeItem(KEY); history.replaceState(null, '', location.pathname); }
-  function valid(u) { return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec\?/.test(u) && /[?&]k=[0-9a-f]{16,}/.test(u); }
-  function show(u) {
-    if (!/[?&]v=phone/.test(u)) u += '&v=phone';
-    u = u.replace('/macros/u/1/s/', '/macros/s/');
-    var f = document.createElement('iframe'); f.src = u; f.allow = 'fullscreen'; document.body.appendChild(f);
+  var $ = function (id) { return document.getElementById(id); };
+  if (location.hash === '#reset' || /[?&]reset/.test(location.search)) { localStorage.removeItem(KEY); history.replaceState(null, '', location.pathname); }
+
+  // Приводимо будь-яке посилання на картку до чистого вигляду: без /u/N/, без v=phone і format
+  function clean(u) {
+    u = (u || '').trim().replace(/\/macros\/u\/\d+\/s\//, '/macros/s/');
+    var m = u.match(/^(https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec)\?(.*)$/);
+    if (!m) return '';
+    var k = m[2].match(/(?:^|&)k=([0-9a-f]{16,})/);
+    return k ? m[1] + '?k=' + k[1] : '';
   }
-  function save() {
-    var u = document.getElementById('link').value.trim();
-    if (!valid(u)) { document.getElementById('err').textContent = 'Це не схоже на посилання на картку PMS. Скопіюйте його з QR-коду ще раз.'; return; }
-    localStorage.setItem(KEY, u); document.getElementById('setup').style.display = 'none'; show(u);
+  function setup(msg, value) {
+    $('wait').style.display = 'none'; $('card').style.display = 'none';
+    $('setup').style.display = 'block';
+    if (value) $('link').value = value;
+    $('err').textContent = msg || '';
   }
-  var saved = localStorage.getItem(KEY);
-  if (saved && valid(saved)) show(saved); else document.getElementById('setup').style.display = 'block';
+  window.resetLink = function () {
+    var cur = localStorage.getItem(KEY) || '';
+    localStorage.removeItem(KEY);
+    setup('', cur);
+  };
+  function show(api) {
+    $('setup').style.display = 'none'; $('wait').style.display = 'block';
+    fetch(api + '&format=shell').then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || !j.ok || !j.html) throw new Error(j && j.error ? j.error : 'порожня відповідь');
+      var f = $('card');
+      f.onload = function () {
+        try { // кнопка «Змінити посилання» внизу картки
+          var d = f.contentDocument, b = d.createElement('div');
+          b.innerHTML = '<button style="display:block;margin:18px auto 26px;padding:10px 18px;font-size:16px;border-radius:10px;border:1px solid #33556f;background:transparent;color:#a9bccb">Змінити посилання</button>';
+          b.firstChild.onclick = function () { window.resetLink(); };
+          d.body.appendChild(b);
+        } catch (e) {}
+      };
+      f.srcdoc = j.html.split('__WC_API__').join(api);
+      $('wait').style.display = 'none'; f.style.display = 'block';
+    }).catch(function (e) {
+      setup('Не вдалося завантажити картку (' + (e && e.message ? e.message : e) + '). Перевірте інтернет і посилання, потім натисніть «Зберегти й відкрити».', api);
+    });
+  }
+  window.save = function () {
+    var u = clean($('link').value);
+    if (!u) { $('err').textContent = 'Це не схоже на посилання на картку PMS. Скопіюйте його з QR-коду ще раз.'; return; }
+    localStorage.setItem(KEY, u); show(u);
+  };
+  var saved = clean(localStorage.getItem(KEY));
+  if (saved) show(saved); else setup('');
 </script>
 </body>
 </html>
