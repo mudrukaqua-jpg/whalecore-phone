@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WhaleCore PMS</title>
+<meta name="theme-color" content="#122638">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="WhaleCore PMS">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1118; color: #FAF6F0; font-family: Roboto, "Segoe UI", sans-serif; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; }
+  #setup { display: none; padding: 28px 20px; max-width: 520px; margin: 0 auto; }
+  #setup h1 { font-weight: 400; font-size: 24px; margin: 8px 0 14px; }
+  #setup p { color: #a9bccb; font-size: 16px; line-height: 1.45; }
+  #setup textarea { width: 100%; box-sizing: border-box; min-height: 110px; font-size: 15px; padding: 10px; border-radius: 10px;
+    border: 1px solid #22445f; background: #122638; color: #FAF6F0; }
+  #setup button { margin-top: 12px; font-size: 18px; padding: 12px 20px; border: 0; border-radius: 10px; background: #009B9A; color: #fff; }
+  #err { color: #ff8a80; min-height: 22px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<!--
+  Обгортка для телефона: показує картку PMS у повний екран без сірої плашки Google.
+  У цьому файлі НЕМАЄ ключа доступу. Посилання з ключем вставляється один раз на телефоні
+  і зберігається лише в пам'яті браузера цього телефона (localStorage).
+  Щоб скинути: відкрити сторінку з #reset у кінці адреси.
+-->
+<div id="setup">
+  <h1>WhaleCore PMS</h1>
+  <p>Вставте посилання на картку PMS (з QR-коду на комп'ютері). Його потрібно вставити лише один раз: воно збережеться тільки на цьому телефоні.</p>
+  <textarea id="link" placeholder="https://script.google.com/macros/s/…/exec?k=…"></textarea>
+  <div id="err"></div>
+  <button onclick="save()">Зберегти й відкрити</button>
+</div>
+<script>
+  var KEY = 'whalecore_pms_link';
+  if (location.hash === '#reset') { localStorage.removeItem(KEY); history.replaceState(null, '', location.pathname); }
+  function valid(u) { return /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec\?/.test(u) && /[?&]k=[0-9a-f]{16,}/.test(u); }
+  function show(u) {
+    if (!/[?&]v=phone/.test(u)) u += '&v=phone';
+    u = u.replace('/macros/u/1/s/', '/macros/s/');
+    var f = document.createElement('iframe'); f.src = u; f.allow = 'fullscreen'; document.body.appendChild(f);
+  }
+  function save() {
+    var u = document.getElementById('link').value.trim();
+    if (!valid(u)) { document.getElementById('err').textContent = 'Це не схоже на посилання на картку PMS. Скопіюйте його з QR-коду ще раз.'; return; }
+    localStorage.setItem(KEY, u); document.getElementById('setup').style.display = 'none'; show(u);
+  }
+  var saved = localStorage.getItem(KEY);
+  if (saved && valid(saved)) show(saved); else document.getElementById('setup').style.display = 'block';
+</script>
+</body>
+</html>
