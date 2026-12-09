@@ -107,8 +107,10 @@
     return fetch(api + '&format=shell').then(function (r) { return r.json(); }).then(function (j) {
       if (j && j.error === 'denied') { lastErr = 'denied'; forget(); revealed = false; $('card').style.opacity = 0; $('card').removeAttribute('srcdoc'); say(DENIED); return; }
       if (!j || !j.ok || !j.html) throw new Error(j && j.error ? j.error : 'bad');
+      var old = null; try { old = JSON.parse(localStorage.getItem(SHELL) || 'null'); } catch (e) {}
       try { localStorage.setItem(SHELL, JSON.stringify({ api: api, html: j.html })); } catch (e) {}
-      if (firstTime) mount(j.html); // інакше нова версія картки підхопиться під час наступного запуску
+      if (firstTime) mount(j.html);
+      else if (!old || old.html !== j.html) $('card').srcdoc = j.html.split('__WC_API__').join(api); // нова версія картки (напр. нові теми): одразу, без заставки
     });
   }
   function start(link) {
@@ -131,7 +133,7 @@
     function diag() {
       var d = document.getElementById('diag') || document.createElement('div');
       d.id = 'diag'; d.style.cssText = 'margin-top:22px;font:12px/1.5 monospace;color:#8fa3b5;white-space:pre-wrap;text-align:left';
-      d.textContent = 'v56 · ключ: ' + (clean(localStorage.getItem(KEY)) ? 'є' : 'немає') + ' · картка в пам’яті: ' + (localStorage.getItem(SHELL) ? 'так' : 'ні') +
+      d.textContent = 'v57 · ключ: ' + (clean(localStorage.getItem(KEY)) ? 'є' : 'немає') + ' · картка в пам’яті: ' + (localStorage.getItem(SHELL) ? 'так' : 'ні') +
         ' · цифри в пам’яті: ' + (localStorage.getItem(DATA) ? 'так' : 'ні') + '\nпоказано: ' + (revealed ? 'так' : 'ні') + ' · помилка: ' + lastErr +
         ' · ' + Math.round((Date.now() - t0) / 1000) + ' с · ' + (matchMedia('(display-mode: standalone)').matches ? 'застосунок' : 'браузер') + ' · онлайн: ' + (navigator.onLine ? 'так' : 'ні');
       $('splash').appendChild(d);
