@@ -59,48 +59,75 @@
     return k ? m[1] + '?k=' + k[1] : '';
   }
   // повідомлення під логотипом (замість лінії прогресу)
+  // Заставка показується лише до першої появи картки. Після цього жодне оновлення її вже не повертає.
+  var revealed = false, lastErr = '-', t0 = Date.now();
   function say(text, retry) {
+    if (revealed) return; // картка вже на екрані: не перекриваємо її заставкою
     $('bar').style.display = text ? 'none' : 'block';
     $('msg').textContent = text || ''; $('msg').style.display = text ? 'block' : 'none';
     $('retry').style.display = retry ? 'inline-block' : 'none';
     $('splash').style.display = 'flex'; $('splash').style.opacity = 1;
   }
   // картка готова (дані намальовані): плавно проявляємо її і ховаємо заставку
-  var revealed = false;
   function reveal() {
-    if (revealed) return; revealed = true;
+    if (revealed) return; revealed = true; clearTimeout(watchdog);
     $('card').style.opacity = 1; $('splash').style.opacity = 0;
     setTimeout(function () { if (revealed) $('splash').style.display = 'none'; }, 950);
   }
   window.addEventListener('message', function (e) {
     if (e.source !== $('card').contentWindow) return;
-    if (e.data === 'wc-ready') { say(''); reveal(); }
-    else if (e.data === 'wc-offline' && !revealed) say(OFFLINE);
+    if (e.data === 'wc-ready') reveal();              // повторні сигнали (фонові оновлення) нічого не змінюють
+    else if (e.data === 'wc-offline') { lastErr = 'pms-offline'; say(OFFLINE, true); }
   });
+  // запобіжник: якщо за 15 с картка так і не з'явилась, пояснюємо і даємо кнопку
+  var watchdog = null;
+  function arm() {
+    clearTimeout(watchdog);
+    watchdog = setTimeout(function () {
+      if (!revealed && $('msg').style.display !== 'block') { lastErr = lastErr === '-' ? 'timeout' : lastErr; say('Картка довго не завантажується. Перевірте інтернет і спробуйте ще раз.', true); }
+    }, 15000);
+  }
 
   var api = '', retryTimer = null;
   function mount(html) { revealed = false; $('card').style.opacity = 0; $('card').srcdoc = html.split('__WC_API__').join(api); }
   function fetchShell(firstTime) {
     return fetch(api + '&format=shell').then(function (r) { return r.json(); }).then(function (j) {
-      if (j && j.error === 'denied') { forget(); revealed = false; $('card').style.opacity = 0; $('card').removeAttribute('srcdoc'); say(DENIED); return; }
-      if (!j || !j.ok || !j.html) throw new Error('bad');
+      if (j && j.error === 'denied') { lastErr = 'denied'; forget(); revealed = false; $('card').style.opacity = 0; $('card').removeAttribute('srcdoc'); say(DENIED); return; }
+      if (!j || !j.ok || !j.html) throw new Error(j && j.error ? j.error : 'bad');
       try { localStorage.setItem(SHELL, JSON.stringify({ api: api, html: j.html })); } catch (e) {}
       if (firstTime) mount(j.html); // інакше нова версія картки підхопиться під час наступного запуску
     });
   }
   function start(link) {
-    api = link; say('');
+    api = link; say(''); arm();
     var c = null; try { c = JSON.parse(localStorage.getItem(SHELL) || 'null'); } catch (e) {}
     if (c && c.api === api && c.html) {
       mount(c.html);                 // миттєвий запуск зі збереженої картки
-      fetchShell(false).catch(function () {});
+      fetchShell(false).catch(function (e) { lastErr = 'shell-bg: ' + (e && e.message || e); });
     } else {
-      fetchShell(true).catch(function () {
-        say(OFFLINE);
+      fetchShell(true).catch(function (e) {
+        lastErr = 'shell: ' + (e && e.message || e);
+        say(OFFLINE, true);
         clearTimeout(retryTimer); retryTimer = setTimeout(function () { start(api); }, 15000);
       });
     }
   }
+  // службова діагностика: довге натискання (1 с) на логотип заставки. Ключів не показує.
+  (function () {
+    var img = document.querySelector('#splash img'), h = null;
+    function diag() {
+      var d = document.getElementById('diag') || document.createElement('div');
+      d.id = 'diag'; d.style.cssText = 'margin-top:22px;font:12px/1.5 monospace;color:#8fa3b5;white-space:pre-wrap;text-align:left';
+      d.textContent = 'v55 · ключ: ' + (clean(localStorage.getItem(KEY)) ? 'є' : 'немає') + ' · картка в пам’яті: ' + (localStorage.getItem(SHELL) ? 'так' : 'ні') +
+        ' · цифри в пам’яті: ' + (localStorage.getItem(DATA) ? 'так' : 'ні') + '\nпоказано: ' + (revealed ? 'так' : 'ні') + ' · помилка: ' + lastErr +
+        ' · ' + Math.round((Date.now() - t0) / 1000) + ' с · ' + (matchMedia('(display-mode: standalone)').matches ? 'застосунок' : 'браузер') + ' · онлайн: ' + (navigator.onLine ? 'так' : 'ні');
+      $('splash').appendChild(d);
+    }
+    img.addEventListener('touchstart', function () { h = setTimeout(diag, 1000); }, { passive: true });
+    img.addEventListener('mousedown', function () { h = setTimeout(diag, 1000); });
+    ['touchend', 'touchcancel', 'mouseup', 'mouseleave'].forEach(function (ev) { img.addEventListener(ev, function () { clearTimeout(h); }); });
+    img.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  })();
   window.addEventListener('online', function () { if (api && !$('card').getAttribute('srcdoc')) start(api); });
 
   if (location.hash.indexOf('#inv=') === 0) {
