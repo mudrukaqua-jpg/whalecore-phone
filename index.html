@@ -6,8 +6,14 @@
 <title>WhaleCore PMS</title>
 <meta name="theme-color" content="#122638">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="WhaleCore PMS">
-<link rel="manifest" href="manifest.json">
+<script>
+  // На iPhone маніфест не підключаємо: тоді значок на екрані «Додому» відкриває саме поточну адресу (з токеном передачі).
+  var IOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  if (!IOS) document.write('<link rel="manifest" href="manifest.json">');
+</script>
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" href="icon-maskable-192.png">
 <style>
@@ -23,6 +29,11 @@
   #msg { display: none; margin-top: 30px; max-width: 420px; color: #c9d6e2; font-size: 17px; line-height: 1.5; }
   #retry { display: none; margin-top: 18px; font-size: 16px; padding: 10px 20px; border-radius: 10px; border: 1px solid rgba(255,255,255,.35);
     background: transparent; color: #FAF6F0; }
+  #copy { display: none; margin-top: 14px; font-size: 16px; padding: 10px 20px; border-radius: 10px; border: 0; background: #009B9A; color: #fff; }
+  #hint { display: none; position: fixed; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom)); z-index: 3; background: #0d1c2a;
+    border: 1px solid rgba(255,255,255,.25); border-radius: 12px; padding: 12px 40px 12px 14px; font-size: 15px; line-height: 1.45; color: #e3ebf2; box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+  #hint b { color: #fff; }
+  #hint span { position: absolute; right: 6px; top: 4px; font-size: 22px; padding: 4px 8px; color: #9fb3c4; }
   iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; opacity: 0; transition: opacity .9s ease; z-index: 1; }
 </style>
 </head>
@@ -40,7 +51,9 @@
   <div id="bar"><i></i></div>
   <div id="msg"></div>
   <button id="retry" onclick="location.reload()">Спробувати ще раз</button>
+  <button id="copy">Копіювати посилання</button>
 </div>
+<div id="hint">Щоб додати картку на екран «Додому»: натисніть <b>Поділитися</b> (квадрат зі стрілкою) → <b>«На екран “Додому”»</b> → <b>Додати</b>.<span onclick="this.parentNode.style.display='none';try{localStorage.setItem('wc_hint_off','1')}catch(e){}">×</span></div>
 <iframe id="card" title="WhaleCore PMS"></iframe>
 <script>
   var KEY = 'whalecore_pms_link', SHELL = 'wc_shell_cache', DATA = 'wc_pms_cache';
@@ -118,7 +131,7 @@
     function diag() {
       var d = document.getElementById('diag') || document.createElement('div');
       d.id = 'diag'; d.style.cssText = 'margin-top:22px;font:12px/1.5 monospace;color:#8fa3b5;white-space:pre-wrap;text-align:left';
-      d.textContent = 'v55 · ключ: ' + (clean(localStorage.getItem(KEY)) ? 'є' : 'немає') + ' · картка в пам’яті: ' + (localStorage.getItem(SHELL) ? 'так' : 'ні') +
+      d.textContent = 'v56 · ключ: ' + (clean(localStorage.getItem(KEY)) ? 'є' : 'немає') + ' · картка в пам’яті: ' + (localStorage.getItem(SHELL) ? 'так' : 'ні') +
         ' · цифри в пам’яті: ' + (localStorage.getItem(DATA) ? 'так' : 'ні') + '\nпоказано: ' + (revealed ? 'так' : 'ні') + ' · помилка: ' + lastErr +
         ' · ' + Math.round((Date.now() - t0) / 1000) + ' с · ' + (matchMedia('(display-mode: standalone)').matches ? 'застосунок' : 'браузер') + ' · онлайн: ' + (navigator.onLine ? 'так' : 'ні');
       $('splash').appendChild(d);
@@ -130,7 +143,43 @@
   })();
   window.addEventListener('online', function () { if (api && !$('card').getAttribute('srcdoc')) start(api); });
 
-  if (location.hash.indexOf('#inv=') === 0) {
+  // ---------- iPhone і вбудовані браузери месенджерів ----------
+  // У вбудованого браузера (Telegram, Viber, Instagram…), Safari і значка на екрані «Додому» окрема пам'ять,
+  // тож ключ сам не переходить. Тому запрошення активуємо лише у Safari / Chrome, а Safari передає доступ значку
+  // одноразовим токеном в адресі (?s=<вебзастосунок>&t=<токен>: діє 60 хв, спрацьовує один раз; постійного ключа в адресі немає).
+  var UA = navigator.userAgent;
+  var STANDALONE = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+  var INAPP = /FBAN|FBAV|Instagram|Line\/|Telegram|Viber|WhatsApp|MicroMessenger|GSA\/|; wv\)/i.test(UA) || (IOS && /CriOS|FxiOS|EdgiOS|OPiOS|YaBrowser/.test(UA));
+  var IOS_SAFARI = IOS && !STANDALONE && !INAPP;
+  var HOME_HELP = 'Цей значок ще не має доступу. Видаліть його, відкрийте запрошення в Safari і знову додайте картку на екран «Додому» (Поділитися → «На екран “Додому”»).';
+  function copyLink() {
+    var url = location.href, done = function () { $('copy').textContent = 'Скопійовано ✓'; };
+    function old() { var t = document.createElement('textarea'); t.value = url; document.body.appendChild(t); t.select(); try { document.execCommand('copy'); done(); } catch (e) {} t.remove(); }
+    if (navigator.clipboard) navigator.clipboard.writeText(url).then(done, old); else old();
+  }
+  $('copy').onclick = copyLink;
+  function openElsewhere() {
+    say(IOS ? 'Відкрийте це посилання в Safari, щоб картку можна було встановити на iPhone: натисніть ⋯ (або значок компаса) → «Відкрити в Safari». Або скопіюйте посилання і вставте його в адресний рядок Safari.'
+            : 'Відкрийте це посилання в Chrome: натисніть ⋮ → «Відкрити в Chrome». Або скопіюйте посилання і вставте його в адресний рядок Chrome.');
+    $('copy').style.display = 'inline-block';
+  }
+  // iPhone поза значком: кладемо в адресу свіжий одноразовий токен, щоб «На екран Додому» (або «Відкрити в Safari») забрав доступ
+  function handoff(link) {
+    if (!IOS || STANDALONE) return;
+    fetch(link + '&format=handoff').then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok || !/^[0-9a-f]{32}$/.test(j.t)) return;
+      var s = link.match(/\/macros\/s\/([A-Za-z0-9_-]+)\/exec/)[1];
+      history.replaceState(null, '', location.pathname + '?s=' + s + '&t=' + j.t);
+      if (IOS_SAFARI && !localStorage.getItem('wc_hint_off')) $('hint').style.display = 'block';
+    }).catch(function () {});
+  }
+  function begin(link) { start(link); handoff(link); }
+  var tok = (location.search.match(/[?&]t=([0-9a-f]{32})/) || [])[1];
+  var dep = (location.search.match(/[?&]s=([A-Za-z0-9_-]{20,})/) || [])[1];
+
+  if (location.hash.indexOf('#inv=') === 0 && INAPP) {
+    openElsewhere(); // запрошення не витрачаємо: воно спрацює вже в Safari / Chrome
+  } else if (location.hash.indexOf('#inv=') === 0) {
     // запрошення: обмін одноразового коду на особистий ключ; повторно те саме запрошення вже не спрацює
     var inv = ''; try { inv = decodeURIComponent(location.hash.slice(5)); } catch (e) {}
     history.replaceState(null, '', location.pathname);
@@ -140,19 +189,29 @@
       fetch(im[1] + '?inv=' + im[2] + '&format=redeem').then(function (r) { return r.json(); }).then(function (j) {
         if (!j.ok) {
           var had = clean(localStorage.getItem(KEY)); // на цьому телефоні вже є чинний ключ: просто відкриваємо картку
-          if (had) start(had); else say(j.error || 'Запрошення недійсне. Попросіть нове.');
+          if (had) begin(had); else say((j.error || 'Запрошення недійсне. Попросіть нове.') + (IOS ? ' Якщо ви вже відкривали його в іншому браузері (Telegram, Viber), попросіть нове запрошення і відкрийте його одразу в Safari.' : ''));
           return;
         }
-        forget(); var u = im[1] + '?k=' + j.key; localStorage.setItem(KEY, u); start(u); // новий ключ замінює старий
+        forget(); var u = im[1] + '?k=' + j.key; localStorage.setItem(KEY, u); begin(u); // новий ключ замінює старий
       }).catch(function () { say('Не вдалося перевірити запрошення: немає зв\u2019язку з інтернетом. Відкрийте його ще раз, коли зв\u2019язок з\u2019явиться.', true); });
     }
+  } else if (tok && dep) {
+    // перший запуск значка з екрана «Додому» (або Safari після «Відкрити в Safari»): забираємо ключ за токеном
+    var had0 = clean(localStorage.getItem(KEY)), keep = location.search;
+    history.replaceState(null, '', location.pathname);
+    var base = 'https://script.google.com/macros/s/' + dep + '/exec';
+    if (had0) begin(had0);
+    else fetch(base + '?t=' + tok + '&format=pickup').then(function (r) { return r.json(); }).then(function (j) {
+      if (!j.ok || !/^[0-9a-f]{32}$/.test(j.key)) { say(STANDALONE ? HOME_HELP : (j.error || 'Посилання застаріло.') + ' Попросіть у власника нове запрошення.'); return; }
+      var u = base + '?k=' + j.key; localStorage.setItem(KEY, u); begin(u);
+    }).catch(function () { history.replaceState(null, '', location.pathname + keep); say('Немає зв\u2019язку з інтернетом. Відкрийте картку ще раз, коли зв\u2019язок з\u2019явиться.', true); });
   } else if (location.hash.indexOf('#k=') === 0) {
     var fromQr = ''; try { fromQr = clean(decodeURIComponent(location.hash.slice(3))); } catch (e) {}
     history.replaceState(null, '', location.pathname);
     if (fromQr) { localStorage.setItem(KEY, fromQr); start(fromQr); } else say(INVITE);
   } else {
     var saved = clean(localStorage.getItem(KEY));
-    if (saved) start(saved); else say(INVITE);
+    if (saved) begin(saved); else say(IOS && STANDALONE ? HOME_HELP : INVITE);
   }
 </script>
 </body>
